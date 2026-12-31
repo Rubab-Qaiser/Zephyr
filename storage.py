@@ -1,0 +1,58 @@
+"""Storage configuration and helpers."""
+import logging
+import os
+import json
+import pandas as pd
+from pathlib import Path
+from scripts.feature_schema import EVENT_TIME, FEATURE_COLUMNS, PRIMARY_KEY
+
+LOCAL_FALLBACK_DIR = Path("local_storage")
+LOCAL_FALLBACK_DIR.mkdir(exist_ok=True)
+
+def _hopsworks_available():
+    try:
+        import hopsworks
+        return True
+    except ImportError:
+        return False
+
+def save_features(df: pd.DataFrame, name: str = "lahore_weather_features"):
+    """Write features to Hopsworks; on failure, downgrade to local Parquet."""
+    features = df.reindex(columns=FEATURE_COLUMNS).copy()
+    if features["timestamp"].isna().any():
+        raise ValueError("Feature rows must include a valid timestamp")
+    features["timestamp"] = pd.to_datetime(features["timestamp"], utc=True)
+    if "aqi_observed_at" in features:
+        features["aqi_observed_at"] = pd.to_datetime(
+            features["aqi_observed_at"], utc=True
+        )
+
+    if _hopsworks_available() and os.getenv("HOPSWORKS_API_KEY"):
+        try:
+            import hopsworks
+            project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
+            fs = project.get_feature_store()
+            fg = fs.get_or_create_feature_group(
+                name=name, version=2, primary_key=PRIMARY_KEY,
+                event_time=EVENT_TIME,
+                description=f"Features for {name}"
+            )
+            fg.insert(features)
+            return {"status": "ok", "backend": "hopsworks"}
+        except Exception as e:
+            reason = repr(e)
+            api_key = os.getenv("HOPSWORKS_API_KEY")
+            if api_key:
+                reason = reason.replace(api_key, "[REDACTED]")
+            log_degradation("hopsworks", reason)
+            logging.warning("Hopsworks storage failed: %s", reason)
+
+    path = LOCAL_FALLBACK_DIR / f"{name}.parquet"
+    features.to_parquet(path, index=False)
+    return {"status": "degraded", "backend": "local_parquet", "path": str(path)}
+
+def log_degradation(service: str, reason: str):
+    """Log degradation events to local JSONL for dashboard display."""
+    log_path = LOCAL_FALLBACK_DIR / "degradation_log.jsonl"
+    with open(log_path, "a") as f:
+        f.write(json.dumps({"service": service, "reason": reason, "timestamp": pd.Timestamp.now().isoformat()}) + "\n")

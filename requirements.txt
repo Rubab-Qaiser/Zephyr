@@ -1,0 +1,4 @@
+requests
+pandas
+hopsworks==5.2.5
+python-dotenv

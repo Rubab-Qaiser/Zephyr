@@ -1,0 +1,19 @@
+name: Model Training
+on:
+  schedule:
+    - cron: '0 2 * * *'    # Daily backup at 2 AM
+  repository_dispatch:
+    types: [drift-retrain]  # Drift Agent uses this event type to trigger
+  workflow_dispatch:        # Manual trigger
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.txt
+      - run: python scripts/train.py
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
