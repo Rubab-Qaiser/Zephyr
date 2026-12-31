@@ -1,4 +1,9 @@
 """Build 24h-ahead targets from the feature group and store them."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import pandas as pd
 from storage import get_feature_group_df, save_targets
 
