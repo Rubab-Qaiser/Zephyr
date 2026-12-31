@@ -2,6 +2,7 @@
 import os
 import sys
 from pathlib import Path
+
 import pandas as pd
 import requests
 
@@ -33,10 +34,11 @@ def fetch_openmeteo_history_weather(past_days=PAST_DAYS):
 
 def fetch_openmeteo_history_air(past_days=PAST_DAYS):
     url = (
-        "https://archive-api.open-meteo.com/v1/archive"
+        "https://air-quality-api.open-meteo.com/v1/air-quality"
         f"?latitude={LAT}&longitude={LON}"
         f"&start_date={START_DATE}&end_date={END_DATE}"
-        "&hourly=us_aqi,pm2_5,pm10"
+        "&hourly=us_aqi,pm2_5,pm10,uv_index"
+        "&domains=cams_global"
         "&timezone=UTC"
     )
     r = requests.get(url, timeout=60)
@@ -57,8 +59,6 @@ def build_history_df():
         "wind_speed": wh["wind_speed_10m"],
         "wind_direction": wh["wind_direction_10m"],
         "precipitation_amount": wh["precipitation"],
-        "precipitation_probability": wh["precipitation_probability"],
-        "uv_index": wh["uv_index"],
     })
 
     df_a = pd.DataFrame({
@@ -66,17 +66,19 @@ def build_history_df():
         "aqi": ah["us_aqi"],
         "pm2_5": ah["pm2_5"],
         "pm10": ah["pm10"],
+        "uv_index": ah["uv_index"],
     })
 
     df = df_w.merge(df_a, on="timestamp", how="outer").sort_values("timestamp")
 
     # Metadata columns matching live ingestion schema
     df["data_origin"] = "backfill_openmeteo_archive"
+    df["precipitation_probability"] = pd.Series(index=df.index, dtype="float64")
     df["aqi_observed_at"] = df["timestamp"]
-    df["aqi_ow"] = None
+    df["aqi_ow"] = pd.Series(index=df.index, dtype="float64")
     df["source_weather"] = "open-meteo-history"
     df["source_aqi"] = "open-meteo-air-quality-history"
-    df["source_uv"] = "open-meteo-history"
+    df["source_uv"] = "open-meteo-air-quality-history"
 
     return df
 

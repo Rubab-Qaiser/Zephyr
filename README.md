@@ -31,3 +31,6 @@ Open-Meteo, which does not require a key. Missing OpenWeather rain data is
 treated as zero precipitation. The `data_origin` column distinguishes
 `live_openmeteo` rows from `backfill_openmeteo_archive` historical rows.
 Feature group version 3 includes this provenance column.
+The historical backfill gets AQI, particulate matter, and UV from Open-Meteo's
+CAMS Global air-quality archive. Historical precipitation probability is not
+available and remains null.
