@@ -56,3 +56,31 @@ def log_degradation(service: str, reason: str):
     log_path = LOCAL_FALLBACK_DIR / "degradation_log.jsonl"
     with open(log_path, "a") as f:
         f.write(json.dumps({"service": service, "reason": reason, "timestamp": pd.Timestamp.now().isoformat()}) + "\n")
+def get_feature_group_df(name: str, version: int):
+    """Read a feature group from Hopsworks into a DataFrame."""
+    import hopsworks
+    project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
+    fs = project.get_feature_store()
+    fg = fs.get_feature_group(name=name, version=version)
+    return fg.read()
+
+def save_targets(df: pd.DataFrame, name: str, version: int = 1):
+    """Write targets to Hopsworks; local fallback on failure."""
+    if _hopsworks_available() and os.getenv("HOPSWORKS_API_KEY"):
+        try:
+            import hopsworks
+            project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
+            fs = project.get_feature_store()
+            fg = fs.get_or_create_feature_group(
+                name=name, version=version,
+                primary_key=["timestamp"], event_time="timestamp",
+                description="24h-ahead targets for Lahore weather",
+                online_enabled=False,
+            )
+            fg.insert(df, write_options={"wait_for_job": True})
+            return {"status": "ok", "backend": "hopsworks"}
+        except Exception as e:
+            log_degradation("hopsworks_targets", repr(e))
+    path = LOCAL_FALLBACK_DIR / f"{name}_v{version}.parquet"
+    df.to_parquet(path, index=False)
+    return {"status": "degraded", "backend": "local_parquet", "path": str(path)}
