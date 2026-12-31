@@ -200,6 +200,7 @@ def ingest() -> pd.DataFrame:
 
     row = {
         "timestamp": ingestion_hour,
+        "data_origin": "live_openmeteo",
         **metrics,
         "aqi_ow": aqi_ow,
         "source_weather": "openweather",

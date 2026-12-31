@@ -33,7 +33,7 @@ def save_features(df: pd.DataFrame, name: str = "lahore_weather_features"):
             project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
             fs = project.get_feature_store()
             fg = fs.get_or_create_feature_group(
-                name=name, version=2, primary_key=PRIMARY_KEY,
+                name=name, version=3, primary_key=PRIMARY_KEY,
                 event_time=EVENT_TIME,
                 description=f"Features for {name}"
             )

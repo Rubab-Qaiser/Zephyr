@@ -28,4 +28,6 @@ Temperature, humidity, wind speed/direction, and one-hour precipitation amount
 come from OpenWeather 2.5; its Air Pollution AQI is retained separately in the
 auxiliary `aqi_ow` column. UV index and precipitation probability come from
 Open-Meteo, which does not require a key. Missing OpenWeather rain data is
-treated as zero precipitation.
+treated as zero precipitation. The `data_origin` column distinguishes
+`live_openmeteo` rows from `backfill_openmeteo_archive` historical rows.
+Feature group version 3 includes this provenance column.

@@ -2,6 +2,7 @@
 
 FEATURE_COLUMNS = [
     "timestamp",                  # UTC hour, primary key
+    "data_origin",                # live or historical data source
     "temperature",                # °C, OpenWeather
     "humidity",                   # %, OpenWeather
     "wind_speed",                 # m/s, OpenWeather
