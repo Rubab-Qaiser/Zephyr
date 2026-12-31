@@ -1,8 +1,15 @@
 """Backfill historical hourly features from Open-Meteo (weather + air quality)."""
 import os
+import sys
+from pathlib import Path
 import pandas as pd
 import requests
-from storage import save_features
+
+if __package__:
+    from storage import save_features
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from storage import save_features
 
 LAT = 31.5497
 LON = 74.3436
