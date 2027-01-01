@@ -18,7 +18,6 @@ def build_champions(results):
         ("rf", results["rf"]),
         ("lstm", results["lstm"]),
     )
-    sarimax = results.get("sarimax", {})
     rows = []
 
     for target in results["ridge"]:
@@ -27,10 +26,6 @@ def build_champions(results):
             value = metrics.get(target, {}).get("rmse")
             if value is not None:
                 candidates.append((value, model_name))
-
-        sarimax_metrics = sarimax.get(target, {})
-        if sarimax_metrics.get("rmse") is not None:
-            candidates.append((sarimax_metrics["rmse"], "sarimax"))
 
         rmse, champion = min(candidates)
         rows.append({
