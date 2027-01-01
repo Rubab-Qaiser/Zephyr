@@ -4,6 +4,7 @@ Stage 1-4: load, join, lag features, time split, naive baseline.
 """
 import json
 import numpy as np
+import os
 import pandas as pd
 from pathlib import Path
 from dotenv import load_dotenv
@@ -132,6 +133,14 @@ if __name__ == "__main__":
         "naive_baseline": naive_results,
         "binary_class_balance_val": binary_balance,
     }
+    previous_results_path = Path("training_results.json")
+    if previous_results_path.exists():
+        try:
+            previous_results = json.loads(previous_results_path.read_text())
+            if "sarimax" in previous_results:
+                results["sarimax"] = previous_results["sarimax"]
+        except (json.JSONDecodeError, OSError):
+            pass
 
     print("\n--- Naive baseline (validation) ---")
     for k, v in naive_results.items():
@@ -204,6 +213,66 @@ if __name__ == "__main__":
         vs_ridge = (ridge_rmse - v["rmse"]) / ridge_rmse * 100
         print(f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} R2={v['r2']:.3f} "
               f"(vs naive: {vs_naive:+.1f}%, vs Ridge: {vs_ridge:+.1f}%)")
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import shap
+
+    SHAP_SAMPLE = min(500, len(X_val))
+    X_shap = X_val.iloc[:SHAP_SAMPLE].fillna(0)
+    explainer = shap.TreeExplainer(rf)
+    shap_values = explainer.shap_values(X_shap)
+    shap_summaries = {}
+    os.makedirs("models", exist_ok=True)
+
+    if isinstance(shap_values, list):
+        target_shap_values = shap_values
+    elif np.ndim(shap_values) == 3:
+        target_shap_values = [
+            shap_values[:, :, i] for i in range(shap_values.shape[2])
+        ]
+    else:
+        target_shap_values = [shap_values]
+
+    for i, target in enumerate(CONTINUOUS_TARGETS):
+        if i >= len(target_shap_values):
+            break
+        values = target_shap_values[i]
+        mean_abs = np.abs(values).mean(axis=0)
+        feature_importance = sorted(
+            zip(FEATURE_COLS, mean_abs),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+        shap_summaries[target] = [
+            {"feature": feature, "mean_abs_shap": float(score)}
+            for feature, score in feature_importance[:15]
+        ]
+
+        if target in {
+            "aqi_24h_ahead",
+            "temperature_24h_ahead",
+            "pm2_5_24h_ahead",
+        }:
+            plt.figure()
+            shap.summary_plot(
+                values,
+                X_shap,
+                show=False,
+                max_display=15,
+            )
+            plt.title(f"SHAP summary - {target}")
+            plt.tight_layout()
+            plt.savefig(
+                f"models/shap_summary_{target}.png",
+                bbox_inches="tight",
+                dpi=100,
+            )
+            plt.close()
+
+    results["shap_rf"] = shap_summaries
+    print(f"SHAP RF summaries saved for {len(shap_summaries)} targets")
 
     # STAGE 6B: Logistic Regression for binary target
     from sklearn.linear_model import LogisticRegression
@@ -411,3 +480,10 @@ if __name__ == "__main__":
 
     with open("training_results.json", "w") as f:
         json.dump(results, f, indent=2, default=str)
+
+    import joblib
+
+    os.makedirs("models", exist_ok=True)
+    joblib.dump(ridge, "models/ridge_multioutput.joblib")
+    joblib.dump(rf, "models/rf_multioutput.joblib")
+    joblib.dump(model, "models/lstm_multioutput.joblib")

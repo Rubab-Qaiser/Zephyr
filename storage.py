@@ -84,3 +84,38 @@ def save_targets(df: pd.DataFrame, name: str, version: int = 1):
     path = LOCAL_FALLBACK_DIR / f"{name}_v{version}.parquet"
     df.to_parquet(path, index=False)
     return {"status": "degraded", "backend": "local_parquet", "path": str(path)}
+
+def save_model(model, name: str, metrics: dict, version: int = 1, local_path: str = None):
+    """Upload a local model artifact to Hopsworks Model Registry."""
+    import joblib
+    if local_path is None:
+        os.makedirs("models", exist_ok=True)
+        local_path = f"models/{name}_v{version}.joblib"
+        joblib.dump(model, local_path)
+
+    if _hopsworks_available() and os.getenv("HOPSWORKS_API_KEY"):
+        try:
+            import hopsworks
+            project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
+            mr = project.get_model_registry()
+            hm = mr.python.create_model(
+                name=name,
+                metrics=metrics,
+                description=f"Lahore weather model: {name}",
+            )
+            hm.save(local_path)
+            return {"status": "ok", "backend": "hopsworks", "local": local_path}
+        except Exception as e:
+            log_degradation("hopsworks_model_registry", repr(e))
+            return {
+                "status": "degraded",
+                "backend": "local_joblib",
+                "local": local_path,
+                "error": repr(e),
+            }
+    return {
+        "status": "degraded",
+        "backend": "local_joblib",
+        "local": local_path,
+        "error": "Hopsworks is unavailable or HOPSWORKS_API_KEY is unset",
+    }

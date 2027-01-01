@@ -17,3 +17,6 @@ jobs:
       - run: python scripts/train.py
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      - run: python scripts/upload_models.py
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
