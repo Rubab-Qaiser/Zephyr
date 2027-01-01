@@ -85,6 +85,63 @@ def save_targets(df: pd.DataFrame, name: str, version: int = 1):
     df.to_parquet(path, index=False)
     return {"status": "degraded", "backend": "local_parquet", "path": str(path)}
 
+def save_feature_group_records(df: pd.DataFrame, name: str, version: int,
+                               primary_key: list, event_time: str,
+                               description: str):
+    """Insert agent records into a versioned Hopsworks feature group."""
+    if _hopsworks_available() and os.getenv("HOPSWORKS_API_KEY"):
+        try:
+            import hopsworks
+
+            project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
+            fs = project.get_feature_store()
+            fg = fs.get_or_create_feature_group(
+                name=name,
+                version=version,
+                primary_key=primary_key,
+                event_time=event_time,
+                description=description,
+                online_enabled=False,
+            )
+            fg.insert(df, write_options={"wait_for_job": True})
+            return {"status": "ok", "backend": "hopsworks"}
+        except Exception as exc:
+            log_degradation(f"hopsworks_{name}", repr(exc))
+
+    path = LOCAL_FALLBACK_DIR / f"{name}_v{version}.parquet"
+    df.to_parquet(path, index=False)
+    return {"status": "degraded", "backend": "local_parquet", "path": str(path)}
+
+def save_forecast_ledger(df: pd.DataFrame):
+    return save_feature_group_records(
+        df,
+        name="lahore_forecast_ledger",
+        version=1,
+        primary_key=["timestamp", "target"],
+        event_time="timestamp",
+        description="24-hour forecast ledger",
+    )
+
+def save_agent_call_log(df: pd.DataFrame):
+    return save_feature_group_records(
+        df,
+        name="lahore_agent_call_log",
+        version=1,
+        primary_key=["call_id"],
+        event_time="timestamp",
+        description="Agent LLM call audit log",
+    )
+
+def save_drift_log(df: pd.DataFrame):
+    return save_feature_group_records(
+        df,
+        name="lahore_drift_log",
+        version=1,
+        primary_key=["event_id"],
+        event_time="timestamp",
+        description="Weather feature drift events",
+    )
+
 def save_model(model, name: str, metrics: dict, version: int = 1, local_path: str = None):
     """Upload a local model artifact to Hopsworks Model Registry."""
     import joblib

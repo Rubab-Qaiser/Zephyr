@@ -16,6 +16,7 @@ from sklearn.preprocessing import StandardScaler
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from storage import get_feature_group_df
+from scripts.feature_engineering import FEATURE_BASE, add_features
 
 # ---------- Config ----------
 CONTINUOUS_TARGETS = [
@@ -32,49 +33,11 @@ CONTINUOUS_TARGETS = [
 ]
 BINARY_TARGET = "precipitation_occurred_24h_ahead"
 
-FEATURE_BASE = [
-    "temperature", "humidity", "wind_speed", "wind_direction",
-    "precipitation_amount", "precipitation_probability", "uv_index",
-    "aqi", "pm2_5", "pm10",
-]
-
-def add_circular_wind_features(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    radians = np.deg2rad(df["wind_direction"])
-    df["wind_direction_sin"] = np.sin(radians)
-    df["wind_direction_cos"] = np.cos(radians)
-    return df
-
 def load_and_join():
     features = get_feature_group_df("lahore_weather_features", version=3)
     targets = get_feature_group_df("lahore_weather_targets", version=2)
     df = features.merge(targets, on="timestamp", how="inner")
     df = df.sort_values("timestamp").reset_index(drop=True)
-    return df
-
-def add_features(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df = add_circular_wind_features(df)
-    for col in FEATURE_BASE:
-        if col in df.columns:
-            df[f"{col}_lag_24h"] = df[col].shift(24)
-            df[f"{col}_lag_48h"] = df[col].shift(48)
-            df[f"{col}_lag_168h"] = df[col].shift(168)
-
-    for col in ("wind_direction_sin", "wind_direction_cos"):
-        df[f"{col}_lag_24h"] = df[col].shift(24)
-        df[f"{col}_lag_48h"] = df[col].shift(48)
-        df[f"{col}_lag_168h"] = df[col].shift(168)
-        df["wind_direction_sin_lag_24h"] = np.sin(np.radians(df["wind_direction"].shift(24)))
-        df["wind_direction_cos_lag_24h"] = np.cos(np.radians(df["wind_direction"].shift(24)))
-
-    df["temperature_rolling_mean_24h"] = df["temperature"].rolling(24).mean()
-    df["aqi_rolling_mean_24h"] = df["aqi"].rolling(24).mean()
-    df["pm2_5_rolling_mean_24h"] = df["pm2_5"].rolling(24).mean()
-
-    df["hour"] = df["timestamp"].dt.hour
-    df["day_of_week"] = df["timestamp"].dt.dayofweek
-    df["month"] = df["timestamp"].dt.month
     return df
 
 def evaluate(y_true, y_pred):

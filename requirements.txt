@@ -7,5 +7,7 @@ shap
 joblib
 matplotlib
 tensorflow-cpu
+groq
+langgraph
 hopsworks[python]==5.2.5
 python-dotenv
