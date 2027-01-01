@@ -10,7 +10,11 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.feature_engineering import add_features
-from storage import get_recent_feature_group_df, save_forecast_ledger
+from storage import (
+    get_feature_group_df,
+    get_recent_feature_group_df,
+    save_forecast_ledger,
+)
 
 
 CONTINUOUS_TARGETS = [
