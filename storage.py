@@ -2,6 +2,7 @@
 import logging
 import os
 import json
+import time
 import pandas as pd
 from pathlib import Path
 from scripts.feature_schema import EVENT_TIME, FEATURE_COLUMNS, PRIMARY_KEY
@@ -69,12 +70,35 @@ def get_recent_feature_group_df(name: str, version: int, hours: int = 168):
     import hopsworks
     import pandas as pd
 
-    project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
-    fs = project.get_feature_store()
-    fg = fs.get_feature_group(name=name, version=version)
-    end = pd.Timestamp.now(tz="UTC").floor("h")
-    start = end - pd.Timedelta(hours=hours - 1)
-    return fg.filter(fg.timestamp >= start).read()
+    attempts = 3
+    delay_seconds = 5
+    last_error = None
+
+    for attempt in range(1, attempts + 1):
+        project = None
+        try:
+            project = hopsworks.login(
+                api_key_value=os.getenv("HOPSWORKS_API_KEY")
+            )
+            fs = project.get_feature_store()
+            fg = fs.get_feature_group(name=name, version=version)
+            end = pd.Timestamp.now(tz="UTC").floor("h")
+            start = end - pd.Timedelta(hours=hours - 1)
+            return fg.filter(fg.timestamp >= start).read()
+        except Exception as exc:
+            last_error = exc
+            logging.warning(
+                "Recent feature read attempt %d/%d failed: %r",
+                attempt,
+                attempts,
+                exc,
+            )
+            if attempt < attempts:
+                time.sleep(delay_seconds)
+
+    raise RuntimeError(
+        f"Failed to read recent feature group after {attempts} attempts"
+    ) from last_error
 
 def save_targets(df: pd.DataFrame, name: str, version: int = 1):
     """Write targets to Hopsworks; local fallback on failure."""
