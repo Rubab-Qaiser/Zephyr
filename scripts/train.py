@@ -8,7 +8,10 @@ import pandas as pd
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent / ".env") 
+from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from storage import get_feature_group_df
@@ -61,6 +64,8 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
         df[f"{col}_lag_24h"] = df[col].shift(24)
         df[f"{col}_lag_48h"] = df[col].shift(48)
         df[f"{col}_lag_168h"] = df[col].shift(168)
+        df["wind_direction_sin_lag_24h"] = np.sin(np.radians(df["wind_direction"].shift(24)))
+        df["wind_direction_cos_lag_24h"] = np.cos(np.radians(df["wind_direction"].shift(24)))
 
     df["temperature_rolling_mean_24h"] = df["temperature"].rolling(24).mean()
     df["aqi_rolling_mean_24h"] = df["aqi"].rolling(24).mean()
@@ -92,6 +97,18 @@ if __name__ == "__main__":
 
     df = add_features(df)
 
+    rolling_check_idx = 24
+    rolling_actual = df.loc[rolling_check_idx, "temperature_rolling_mean_24h"]
+    rolling_expected = df.loc[
+        rolling_check_idx - 23:rolling_check_idx, "temperature"
+    ].mean()
+    print(
+        f"Rolling check at {df.loc[rolling_check_idx, 'timestamp']}: "
+        f"actual={rolling_actual:.3f}, expected_past_24h={rolling_expected:.3f}"
+    )
+    if not np.isclose(rolling_actual, rolling_expected):
+        raise RuntimeError("temperature rolling mean is not backward-looking")
+
     split_idx = int(len(df) * 0.8)
     train_df = df.iloc[:split_idx].copy()
     val_df = df.iloc[split_idx:].copy()
@@ -111,11 +128,274 @@ if __name__ == "__main__":
     # Binary target class balance
     binary_balance = val_df[BINARY_TARGET].value_counts(dropna=False).to_dict()
 
-    out = {"naive_baseline": naive_results, "binary_class_balance_val": binary_balance}
-    with open("naive_baseline.json", "w") as f:
-        json.dump(out, f, indent=2, default=str)
+    results = {
+        "naive_baseline": naive_results,
+        "binary_class_balance_val": binary_balance,
+    }
 
     print("\n--- Naive baseline (validation) ---")
     for k, v in naive_results.items():
         print(f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} R2={v['r2']:.3f} n={v['n']}")
     print("\nBinary class balance (validation):", binary_balance)
+
+    TARGET_SET = set(CONTINUOUS_TARGETS + [BINARY_TARGET])
+    FEATURE_COLS = [
+        c for c in df.select_dtypes(include=[np.number]).columns
+        if c not in TARGET_SET
+        and c != "timestamp"
+        and not c.endswith("_24h_ahead")
+        and df[c].notna().any()
+    ]
+#stage 5
+    X_train = train_df[FEATURE_COLS].fillna(0)
+    y_train = train_df[CONTINUOUS_TARGETS]
+    X_val = val_df[FEATURE_COLS].fillna(0)
+    y_val = val_df[CONTINUOUS_TARGETS]
+
+    ridge = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+    ridge.fit(X_train, y_train)
+    ridge_pred = ridge.predict(X_val)
+
+    ridge_results = {}
+    for i, target in enumerate(CONTINUOUS_TARGETS):
+        ridge_results[target] = evaluate(y_val[target], ridge_pred[:, i])
+
+    print("\n--- Ridge (validation) ---")
+    for k, v in ridge_results.items():
+        naive_rmse = naive_results[k]["rmse"]
+        improvement = (
+            (naive_rmse - v["rmse"]) / naive_rmse * 100
+            if naive_rmse
+            else None
+        )
+        metric_text = (
+            f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} "
+            f"R2={v['r2']:.3f}"
+        )
+        if improvement is not None:
+            metric_text += f" (vs naive: {improvement:+.1f}%)"
+        print(metric_text)
+
+    results["ridge"] = ridge_results
+    results["ridge_feature_columns"] = FEATURE_COLS
+
+    #stage 6
+    from sklearn.ensemble import RandomForestRegressor
+
+    rf = RandomForestRegressor(
+        n_estimators=200,
+        max_depth=15,
+        min_samples_leaf=5,
+        n_jobs=-1,
+        random_state=42,
+        )
+    rf.fit(X_train, y_train)
+    rf_pred = rf.predict(X_val)
+    rf_results = {}
+    for i, target in enumerate(CONTINUOUS_TARGETS):
+        rf_results[target] = evaluate(y_val[target], rf_pred[:, i])
+    results["rf"] = rf_results
+
+    print("\n--- RandomForest (validation) ---")
+    for k, v in rf_results.items():
+        naive_rmse = naive_results[k]["rmse"]
+        ridge_rmse = ridge_results[k]["rmse"]
+        vs_naive = (naive_rmse - v["rmse"]) / naive_rmse * 100
+        vs_ridge = (ridge_rmse - v["rmse"]) / ridge_rmse * 100
+        print(f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} R2={v['r2']:.3f} "
+              f"(vs naive: {vs_naive:+.1f}%, vs Ridge: {vs_ridge:+.1f}%)")
+
+    # STAGE 6B: Logistic Regression for binary target
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+
+    X_train_bin = train_df[FEATURE_COLS].fillna(0)
+    y_train_bin = train_df[BINARY_TARGET]
+    X_val_bin = val_df[FEATURE_COLS].fillna(0)
+    y_val_bin = val_df[BINARY_TARGET]
+
+    pipeline = make_pipeline(StandardScaler(),
+                            LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42))
+    pipeline.fit(X_train_bin, y_train_bin)
+    clf_pred = pipeline.predict(X_val_bin)
+    clf_proba = pipeline.predict_proba(X_val_bin)[:, 1]
+
+    clf_results = {
+        "accuracy": float(accuracy_score(y_val_bin, clf_pred)),
+        "f1": float(f1_score(y_val_bin, clf_pred)),
+        "auc": float(roc_auc_score(y_val_bin, clf_proba)),
+        "positive_rate_val": float(y_val_bin.mean()),
+        "positive_rate_pred": float(clf_pred.mean()),
+    }
+    results["logistic_classifier"] = clf_results
+
+    print("\n--- LogisticRegression (precipitation_occurred, validation) ---")
+    print(clf_results)
+
+#STAGE 7
+    import numpy as np
+    from tensorflow.keras.models import Sequential
+    from tensorflow.keras.layers import LSTM, Dense, Dropout
+    from tensorflow.keras.callbacks import EarlyStopping
+
+    SEQ_LEN = 24
+
+    def make_sequences(X, y, seq_len=SEQ_LEN):
+        """Build (samples, seq_len, features) arrays. y is the target at the row after the sequence."""
+        X_arr = X.values
+        y_arr = y.values
+        Xs, ys = [], []
+        for i in range(seq_len, len(X_arr)):
+            Xs.append(X_arr[i - seq_len:i])
+            ys.append(y_arr[i])
+        return np.array(Xs, dtype=np.float32), np.array(ys, dtype=np.float32)
+
+    X_train_seq, y_train_seq = make_sequences(X_train, y_train)
+    X_val_seq, y_val_seq = make_sequences(X_val, y_val)
+
+    print(f"LSTM train sequences: {X_train_seq.shape}, val: {X_val_seq.shape}")
+
+    model = Sequential([
+        LSTM(64, return_sequences=True, input_shape=(SEQ_LEN, X_train_seq.shape[2])),
+        Dropout(0.2),
+        LSTM(32),
+        Dropout(0.2),
+        Dense(y_train_seq.shape[1]),
+        ])
+    model.compile(optimizer="adam", loss="mse")
+
+    early_stop = EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True)
+
+    history = model.fit(
+        X_train_seq, y_train_seq,
+        validation_data=(X_val_seq, y_val_seq),
+        epochs=15,
+        batch_size=64,
+        callbacks=[early_stop],
+        verbose=1,
+        )
+
+    lstm_pred = model.predict(X_val_seq)
+
+    lstm_results = {}
+    for i, target in enumerate(CONTINUOUS_TARGETS):
+        lstm_results[target] = evaluate(y_val_seq[:, i], lstm_pred[:, i])
+
+    results["lstm"] = lstm_results
+
+    print("\n--- LSTM (validation) ---")
+    for k, v in lstm_results.items():
+        naive_rmse = naive_results[k]["rmse"]
+        rf_rmse = rf_results[k]["rmse"]
+        vs_naive = (naive_rmse - v["rmse"]) / naive_rmse * 100
+        vs_rf = (rf_rmse - v["rmse"]) / rf_rmse * 100
+        print(f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} R2={v['r2']:.3f} "
+              f"(vs naive: {vs_naive:+.1f}%, vs RF: {vs_rf:+.1f}%)")
+
+#Stage 8: SARIMAX
+    from statsmodels.tsa.statespace.sarimax import SARIMAX
+    import warnings
+    warnings.filterwarnings("ignore")
+
+    SARIMAX_TRAIN_DAYS = 90
+    SARIMAX_VAL_DAYS = 30
+    SARIMAX_SEASONAL = (1, 0, 0, 24)
+    SARIMAX_OFFSET = 24
+
+    sarimax_train = train_df.tail(SARIMAX_TRAIN_DAYS * 24).copy()
+    sarimax_val = val_df.head(SARIMAX_VAL_DAYS * 24).copy()
+
+    assert sarimax_train["timestamp"].max() < sarimax_val["timestamp"].min(), (
+        "SARIMAX train/validation overlap"
+    )
+    print(
+        f"SARIMAX train: {sarimax_train['timestamp'].min()} -> "
+        f"{sarimax_train['timestamp'].max()}"
+    )
+    print(
+        f"SARIMAX val:   {sarimax_val['timestamp'].min()} -> "
+        f"{sarimax_val['timestamp'].max()}"
+    )
+
+    sarimax_results = {}
+    for target in CONTINUOUS_TARGETS:
+        base = target.replace("_24h_ahead", "")
+        if base not in sarimax_train.columns:
+            print(f"SARIMAX skip {target}: no base column {base}")
+            sarimax_results[target] = {
+                "rmse": None,
+                "mae": None,
+                "r2": None,
+                "n": 0,
+                "note": "no_base_series",
+            }
+            continue
+
+        series = pd.Series(
+            sarimax_train[base].dropna().values,
+            index=pd.DatetimeIndex(
+                sarimax_train.loc[
+                    sarimax_train[base].notna(), "timestamp"
+                ]
+            ),
+            name=base,
+        )
+        if len(series) < 100:
+            print(f"SARIMAX skip {target}: too few points ({len(series)})")
+            sarimax_results[target] = {
+                "rmse": None,
+                "mae": None,
+                "r2": None,
+                "n": 0,
+                "note": "too_few_points",
+            }
+            continue
+
+        try:
+            model = SARIMAX(
+                series,
+                order=(1, 1, 1),
+                seasonal_order=SARIMAX_SEASONAL,
+                enforce_stationarity=False,
+                enforce_invertibility=False,
+            )
+            fit = model.fit(disp=False)
+
+            steps = len(sarimax_val) + SARIMAX_OFFSET
+            forecast = fit.forecast(steps=steps).values
+            y_true = sarimax_val[target].values
+            y_pred = forecast[
+                SARIMAX_OFFSET:SARIMAX_OFFSET + len(sarimax_val)
+            ]
+
+            sarimax_results[target] = evaluate(y_true, y_pred)
+        except Exception as e:
+            print(f"SARIMAX failed for {target}: {e}")
+            sarimax_results[target] = {
+                "rmse": None,
+                "mae": None,
+                "r2": None,
+                "n": 0,
+                "note": f"error: {e}",
+            }
+
+    results["sarimax"] = sarimax_results
+
+    print("\n--- SARIMAX (validation, last 30 days) ---")
+    for k, v in sarimax_results.items():
+        if v["rmse"] is None:
+            print(f"{k:40s} SKIPPED/FAILED ({v.get('note', '')})")
+            continue
+        naive_rmse = naive_results[k]["rmse"]
+        vs_naive = (
+            (naive_rmse - v["rmse"]) / naive_rmse * 100
+            if naive_rmse
+            else 0
+        )
+        print(f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} R2={v['r2']:.3f} "
+              f"(vs naive: {vs_naive:+.1f}%, n={v['n']})")
+
+    with open("training_results.json", "w") as f:
+        json.dump(results, f, indent=2, default=str)

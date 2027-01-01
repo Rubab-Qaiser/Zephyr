@@ -2,5 +2,6 @@ requests
 pandas
 numpy
 scikit-learn
+statsmodels
 hopsworks[python]==5.2.5
 python-dotenv
