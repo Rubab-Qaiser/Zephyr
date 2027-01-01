@@ -219,6 +219,26 @@ def save_drift_log(df: pd.DataFrame):
         description="Weather feature drift events",
     )
 
+def save_drift_events(events):
+    import pandas as pd
+    import uuid
+
+    df = pd.DataFrame(events)
+    if df.empty:
+        df = pd.DataFrame(columns=[
+            "metric", "drift_type", "score", "threshold", "drifted", "action"
+        ])
+    df["event_id"] = [str(uuid.uuid4()) for _ in range(len(df))]
+    df["timestamp"] = pd.Timestamp.now(tz="UTC")
+    return save_feature_group_records(
+        df,
+        name="lahore_drift_log",
+        version=1,
+        primary_key=["event_id"],
+        event_time="timestamp",
+        description="Data and model drift events",
+    )
+
 def save_model(model, name: str, metrics: dict, version: int = 1, local_path: str = None):
     """Upload a local model artifact to Hopsworks Model Registry."""
     import joblib

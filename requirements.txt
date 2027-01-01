@@ -9,5 +9,6 @@ matplotlib
 tensorflow-cpu
 groq
 langgraph
+scipy
 hopsworks[python]==5.2.5
 python-dotenv
