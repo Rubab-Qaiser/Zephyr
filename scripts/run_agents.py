@@ -4,8 +4,12 @@ Shared state: AgentState dict persisted via Forecast Ledger.
 """
 import json
 import uuid
+import sys
+from pathlib import Path
 from datetime import datetime, timezone
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from langgraph.graph import StateGraph, END
 from agents.state import AgentState
