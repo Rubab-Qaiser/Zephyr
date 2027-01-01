@@ -64,6 +64,18 @@ def get_feature_group_df(name: str, version: int):
     fg = fs.get_feature_group(name=name, version=version)
     return fg.read()
 
+def get_recent_feature_group_df(name: str, version: int, hours: int = 168):
+    """Read only the latest hourly rows needed for agent inference."""
+    import hopsworks
+    import pandas as pd
+
+    project = hopsworks.login(api_key_value=os.getenv("HOPSWORKS_API_KEY"))
+    fs = project.get_feature_store()
+    fg = fs.get_feature_group(name=name, version=version)
+    end = pd.Timestamp.now(tz="UTC").floor("h")
+    start = end - pd.Timedelta(hours=hours - 1)
+    return fg.filter(fg.timestamp >= start).read()
+
 def save_targets(df: pd.DataFrame, name: str, version: int = 1):
     """Write targets to Hopsworks; local fallback on failure."""
     if _hopsworks_available() and os.getenv("HOPSWORKS_API_KEY"):

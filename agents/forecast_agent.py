@@ -10,7 +10,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.feature_engineering import add_features
-from storage import get_feature_group_df, save_forecast_ledger
+from storage import get_recent_feature_group_df, save_forecast_ledger
 
 
 CONTINUOUS_TARGETS = [
@@ -75,7 +75,7 @@ def _load_model(champion):
 
 
 def forecast_agent(state):
-    features = get_feature_group_df("lahore_weather_features", version=3)
+    features = get_recent_feature_group_df("lahore_weather_features", version=3)
     features = features.sort_values("timestamp").tail(168).copy()
     engineered = add_features(features)
     latest = engineered.iloc[-1:].copy()
