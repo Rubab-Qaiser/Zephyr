@@ -487,3 +487,4 @@ if __name__ == "__main__":
     joblib.dump(ridge, "models/ridge_multioutput.joblib")
     joblib.dump(rf, "models/rf_multioutput.joblib")
     joblib.dump(model, "models/lstm_multioutput.joblib")
+    joblib.dump(pipeline, "models/logistic_classifier.joblib")

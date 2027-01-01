@@ -12,6 +12,7 @@ MODEL_FILES = {
     "ridge_multioutput": "models/ridge_multioutput.joblib",
     "rf_multioutput": "models/rf_multioutput.joblib",
     "lstm_multioutput": "models/lstm_multioutput.joblib",
+    "logistic_classifier": "models/logistic_classifier.joblib",
 }
 
 
@@ -29,17 +30,25 @@ def main():
             "ridge_multioutput": "ridge",
             "rf_multioutput": "rf",
             "lstm_multioutput": "lstm",
+            "logistic_classifier": "logistic_classifier",
         }[name]
         model_results = results[result_key]
-        rmse_values = [
-            metrics["rmse"]
-            for metrics in model_results.values()
-            if metrics.get("rmse") is not None
-        ]
-        metrics = {
-            "mean_val_rmse": float(sum(rmse_values) / len(rmse_values)),
-            "target_count": len(rmse_values),
-        }
+        if name == "logistic_classifier":
+            metrics = {
+                "accuracy": model_results["accuracy"],
+                "f1": model_results["f1"],
+                "auc": model_results["auc"],
+            }
+        else:
+            rmse_values = [
+                metrics["rmse"]
+                for metrics in model_results.values()
+                if metrics.get("rmse") is not None
+            ]
+            metrics = {
+                "mean_val_rmse": float(sum(rmse_values) / len(rmse_values)),
+                "target_count": len(rmse_values),
+            }
         result = save_model(
             model=None,
             name=name,

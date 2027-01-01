@@ -5,6 +5,7 @@ __pycache__/
 venv/
 local_storage/
 models/
+champions/
 *.parquet
 *.sqlite
 *.db
