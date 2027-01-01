@@ -188,7 +188,7 @@ def save_alerts(alerts):
         description="Rule-based weather alerts",
     )
 
-def log_agent_call(agent, llm, latency_ms=None, alert_metric=None):
+def log_agent_call(agent, llm, latency_ms=None, alert_metric=None, **extra):
     import pandas as pd
     import uuid
 
@@ -206,6 +206,7 @@ def log_agent_call(agent, llm, latency_ms=None, alert_metric=None):
         row["response_preview"] = (
             f"{alert_metric}: {row['response_preview']}"
         )[:500]
+    row.update(extra)
     return save_agent_call_log(pd.DataFrame([row]))
 
 def save_drift_log(df: pd.DataFrame):
