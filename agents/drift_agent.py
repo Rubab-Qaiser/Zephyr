@@ -84,7 +84,7 @@ def check_model_drift(ledger_df: pd.DataFrame, features_df: pd.DataFrame,
         champ_row = champions_df[champions_df["target"] == target]
         if champ_row.empty:
             continue
-        val_rmse = float(champ_row.iloc[0].get("champion_rmse") or 0)
+        val_rmse = float(champ_row.iloc[0].get("validation_rmse") or 0)
         if val_rmse <= 0:
             continue
         threshold = MODEL_DRIFT_MULTIPLIER * val_rmse
