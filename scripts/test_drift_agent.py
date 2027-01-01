@@ -19,17 +19,27 @@ def main():
 
     import pandas as pd
 
-    reference = pd.DataFrame({
-        "temperature": same,
-        "humidity": rng.normal(60, 5, 1000),
-        "wind_speed": rng.normal(5, 1, 1000),
-        "aqi": rng.normal(80, 10, 1000),
-        "pm2_5": rng.normal(30, 5, 1000),
-        "pm10": rng.normal(40, 8, 1000),
-        "uv_index": rng.normal(4, 1, 1000),
+    recent_end = pd.Timestamp("2027-01-01", tz="UTC")
+    recent = pd.DataFrame({
+        "timestamp": pd.date_range(recent_end - pd.Timedelta(hours=71), recent_end, freq="h"),
+        "temperature": drifted[-72:],
+        "humidity": rng.normal(60, 5, 72),
+        "wind_speed": rng.normal(5, 1, 72),
+        "aqi": rng.normal(80, 10, 72),
+        "pm2_5": rng.normal(30, 5, 72),
+        "pm10": rng.normal(40, 8, 72),
+        "uv_index": rng.normal(4, 1, 72),
     })
-    recent = reference.iloc[-72:].copy()
-    recent["temperature"] = drifted[-72:]
+    reference = recent.copy()
+    reference["timestamp"] = reference["timestamp"] - pd.Timedelta(days=365)
+    reference["temperature"] = same[-72:]
+    reference["humidity"] = rng.normal(60, 5, 72)
+    reference["wind_speed"] = rng.normal(5, 1, 72)
+    reference["aqi"] = rng.normal(80, 10, 72)
+    reference["pm2_5"] = rng.normal(30, 5, 72)
+    reference["pm10"] = rng.normal(40, 8, 72)
+    reference["uv_index"] = rng.normal(4, 1, 72)
+    reference = pd.concat([reference, recent], ignore_index=True)
     events = check_data_drift(reference, recent)
     print("check_data_drift:")
     for event in events:

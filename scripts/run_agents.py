@@ -1,6 +1,12 @@
-# entry point: builds LangGraph graph, runs it
+"""
+LangGraph agent orchestration: Forecast → Alert → Report, and Forecast → Alert → Drift.
+Shared state: AgentState dict persisted via Forecast Ledger.
+"""
 import json
+import uuid
+from datetime import datetime, timezone
 import pandas as pd
+
 from langgraph.graph import StateGraph, END
 from agents.state import AgentState
 from agents.forecast_agent import forecast_agent
@@ -17,17 +23,36 @@ def build_graph():
 
     graph.set_entry_point("forecast")
     graph.add_edge("forecast", "alert")
-    graph.add_edge("alert", "drift")
-    graph.add_edge("drift", "report")
-    graph.add_edge("report", END)
+    graph.add_edge("alert", "report")
+    graph.add_edge("report", "drift")
+    graph.add_edge("drift", END)
 
     return graph.compile()
 
-if __name__ == "__main__":
+def run():
     app = build_graph()
+    run_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
     initial_state = {
-        "run_id": pd.Timestamp.now(tz="UTC").isoformat(),
-        "timestamp": pd.Timestamp.now(tz="UTC").isoformat(),
+        "run_id": run_id,
+        "timestamp": now,
     }
     result = app.invoke(initial_state)
-    print(json.dumps(result, indent=2, default=str))
+
+    # Summarize
+    print("=" * 60)
+    print(f"Agent run {run_id}")
+    print(f"Forecast targets: {len(result.get('forecasts', result.get('forecast', {})))}")
+    print(f"Alerts: {len(result.get('alerts', []))}")
+    print(f"Drift events: {len(result.get('drift_events', []))}")
+    print(f"Retrain requested: {result.get('retrain_requested', False)}")
+    print(f"Weather report length: {len(result.get('weather_report', ''))} chars")
+    print("=" * 60)
+
+    return result
+
+if __name__ == "__main__":
+    result = run()
+    with open("agent_run_result.json", "w") as f:
+        json.dump(result, f, indent=2, default=str)
+    print("Saved agent_run_result.json")

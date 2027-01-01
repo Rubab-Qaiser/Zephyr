@@ -24,8 +24,22 @@ MODEL_DRIFT_MULTIPLIER = 1.5
 
 def check_data_drift(features_df: pd.DataFrame, recent_df: pd.DataFrame) -> list:
     events = []
-    # Reference: features from the training period (e.g., everything before the last 72h)
-    ref_df = features_df.iloc[:-72] if len(features_df) > 72 else features_df
+    features_df = features_df.copy()
+    recent_df = recent_df.copy()
+    features_df["timestamp"] = pd.to_datetime(features_df["timestamp"], utc=True)
+    recent_df["timestamp"] = pd.to_datetime(recent_df["timestamp"], utc=True)
+
+    if recent_df.empty:
+        return events
+
+    recent_start = recent_df["timestamp"].min()
+    recent_end = recent_df["timestamp"].max()
+    reference_start = recent_start - pd.Timedelta(days=365)
+    reference_end = recent_end - pd.Timedelta(days=365)
+    ref_df = features_df[
+        features_df["timestamp"].between(reference_start, reference_end)
+    ]
+
     for metric in DRIFT_FEATURES:
         if metric not in ref_df.columns or metric not in recent_df.columns:
             continue
