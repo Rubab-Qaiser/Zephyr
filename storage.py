@@ -168,6 +168,46 @@ def save_agent_call_log(df: pd.DataFrame):
         description="Agent LLM call audit log",
     )
 
+def save_alerts(alerts):
+    import pandas as pd
+    import uuid
+
+    df = pd.DataFrame(alerts)
+    if df.empty:
+        df = pd.DataFrame(columns=[
+            "metric", "value", "level", "audience", "threshold", "message"
+        ])
+    df["timestamp"] = pd.Timestamp.now(tz="UTC")
+    df["alert_id"] = [str(uuid.uuid4()) for _ in range(len(df))]
+    return save_feature_group_records(
+        df,
+        name="lahore_alert_log",
+        version=1,
+        primary_key=["alert_id"],
+        event_time="timestamp",
+        description="Rule-based weather alerts",
+    )
+
+def log_agent_call(agent, llm, latency_ms=None, alert_metric=None):
+    import pandas as pd
+    import uuid
+
+    row = {
+        "call_id": str(uuid.uuid4()),
+        "timestamp": pd.Timestamp.now(tz="UTC"),
+        "agent": agent,
+        "status": llm["status"],
+        "latency_ms": latency_ms or 0,
+        "prompt_hash": llm["prompt_hash"],
+        "response_preview": llm.get("text", "")[:500],
+        "error": llm.get("error"),
+    }
+    if alert_metric:
+        row["response_preview"] = (
+            f"{alert_metric}: {row['response_preview']}"
+        )[:500]
+    return save_agent_call_log(pd.DataFrame([row]))
+
 def save_drift_log(df: pd.DataFrame):
     return save_feature_group_records(
         df,

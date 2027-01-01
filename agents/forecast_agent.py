@@ -40,23 +40,6 @@ def _load_champion_map():
                 target: details["model"]
                 for target, details in results["champions"].items()
             }
-        model_sections = {
-            "ridge": results.get("ridge", {}),
-            "rf": results.get("rf", {}),
-            "lstm": results.get("lstm", {}),
-        }
-        champions = {}
-        for target in CONTINUOUS_TARGETS:
-            candidates = []
-            for name, metrics in model_sections.items():
-                value = metrics.get(target, {}).get("rmse")
-                if value is not None:
-                    candidates.append((value, name))
-            if candidates:
-                champions[target] = min(candidates)[1]
-        if champions:
-            return champions
-
     fg = get_feature_group_df("lahore_model_champions", version=1)
     return dict(zip(fg["target"], fg["champion_model"]))
 
@@ -98,10 +81,8 @@ def forecast_agent(state):
         feature_cols = getattr(model, "feature_names_in_", None)
         if feature_cols is None:
             raise RuntimeError(f"{champion} model has no saved feature schema")
-        X = latest[list(feature_cols)].fillna(0)
-        prediction = model.predict(X)
-        index = CONTINUOUS_TARGETS.index(target)
-        value = float(prediction[0][index])
+        prediction = model.predict(latest[list(feature_cols)].fillna(0))
+        value = float(prediction[0][CONTINUOUS_TARGETS.index(target)])
         forecasts[target] = value
         model_used[target] = champion
 
@@ -123,7 +104,5 @@ def forecast_agent(state):
     state["forecast_ledger_rows"] = ledger_rows
     state["run_id"] = run_id
     state["drift_features"] = features
-    state["forecast_storage"] = save_forecast_ledger(
-        pd.DataFrame(ledger_rows)
-    )
+    state["forecast_storage"] = save_forecast_ledger(pd.DataFrame(ledger_rows))
     return state

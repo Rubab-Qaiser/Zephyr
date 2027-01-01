@@ -1,4 +1,4 @@
-"""Small Groq client with a deterministic fallback."""
+"""Groq client with deterministic status and fallback."""
 import hashlib
 import os
 
@@ -13,7 +13,6 @@ def generate_text(prompt: str, system_prompt: str = "") -> dict:
             "status": "fallback",
             "error": "GROQ_API_KEY is not configured",
         }
-
     try:
         from groq import Groq
 

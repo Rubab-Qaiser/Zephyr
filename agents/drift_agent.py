@@ -9,8 +9,7 @@ from storage import save_drift_log
 
 def drift_agent(state):
     features = state.get("drift_features")
-    drift_rows = []
-
+    rows = []
     if features is not None:
         for metric in ("temperature", "humidity", "wind_speed", "aqi", "pm2_5", "pm10"):
             if metric not in features:
@@ -23,7 +22,7 @@ def drift_agent(state):
             threshold = max(float(baseline.std()), 1e-6) * 3
             score = abs(float(recent.mean() - baseline.mean()))
             if score > threshold:
-                drift_rows.append({
+                rows.append({
                     "event_id": str(uuid.uuid4()),
                     "timestamp": datetime.now(timezone.utc),
                     "metric": metric,
@@ -32,7 +31,6 @@ def drift_agent(state):
                     "threshold": threshold,
                     "action": "monitor",
                 })
-
-    state["drift_events"] = drift_rows
-    state["drift_log_storage"] = save_drift_log(pd.DataFrame(drift_rows))
+    state["drift_events"] = rows
+    state["drift_log_storage"] = save_drift_log(pd.DataFrame(rows))
     return state

@@ -1,61 +1,53 @@
 """Rule-based alert evaluation with optional LLM prose."""
 import time
-import uuid
-from datetime import datetime, timezone
 
+from agents.alert_rules import AUDIENCE_MESSAGES, evaluate_metric
 from agents.llm_client import generate_text
-from storage import save_agent_call_log
-
-
-RULES = [
-    ("temperature_24h_ahead", "high_temperature", 35.0, ">"),
-    ("uv_index_24h_ahead", "high_uv", 8.0, ">"),
-    ("aqi_24h_ahead", "high_aqi", 150.0, ">"),
-    ("pm2_5_24h_ahead", "high_pm2_5", 35.0, ">"),
-    ("pm10_24h_ahead", "high_pm10", 50.0, ">"),
-    ("precipitation_amount_24h_ahead", "heavy_rain", 10.0, ">"),
-]
+from storage import log_agent_call, save_alerts
 
 
 def alert_agent(state):
     started = time.monotonic()
-    forecasts = state.get("forecasts", {})
     alerts = []
-    for target, alert_type, threshold, operator in RULES:
-        value = forecasts.get(target)
+    for metric, value in state.get("forecasts", {}).items():
         if value is None:
             continue
-        triggered = value > threshold if operator == ">" else value < threshold
-        if triggered:
+        result = evaluate_metric(metric, value)
+        if result["level"] == "none":
+            continue
+        for audience in result["affected_audiences"]:
             alerts.append({
-                "target": target,
-                "type": alert_type,
+                "metric": metric,
                 "value": value,
-                "threshold": threshold,
+                "level": result["level"],
+                "audience": audience,
+                "threshold": result["threshold"],
             })
 
-    prompt = (
-        "Summarize these weather alerts in two concise sentences. "
-        f"Alerts: {alerts}. "
-        "Do not invent alerts or measurements."
-    )
-    llm = generate_text(prompt, "You are a weather operations assistant.")
-    call_id = str(uuid.uuid4())
-    latency_ms = int((time.monotonic() - started) * 1000)
-    log_row = {
-        "call_id": call_id,
-        "timestamp": datetime.now(timezone.utc),
-        "agent": "alert_agent",
-        "status": llm["status"],
-        "latency_ms": latency_ms,
-        "prompt_hash": llm["prompt_hash"],
-        "response_preview": llm["text"][:500],
-        "error": llm["error"],
-    }
+    llm_status = "skipped"
+    for alert in alerts:
+        prompt = (
+            f"Write one short advisory for {alert['audience']} in Lahore. "
+            f"{alert['metric']}={alert['value']:.1f}; severity={alert['level']}."
+        )
+        llm = generate_text(prompt, "You are a public health advisories writer.")
+        llm_status = llm["status"]
+        alert["message"] = (
+            llm["text"].strip()
+            if llm["status"] == "ok"
+            else AUDIENCE_MESSAGES[alert["level"]].format(
+                audience=alert["audience"],
+                metric=alert["metric"],
+            )
+        )
+        log_agent_call(
+            "alert_agent",
+            llm,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            alert_metric=alert["metric"],
+        )
+
     state["alerts"] = alerts
-    state["alert_summary"] = llm["text"]
-    state["agent_call_log"] = [log_row]
-    state["agent_call_log_storage"] = save_agent_call_log(
-        __import__("pandas").DataFrame([log_row])
-    )
+    state["alert_llm_status"] = llm_status
+    state["alert_storage"] = save_alerts(alerts)
     return state
