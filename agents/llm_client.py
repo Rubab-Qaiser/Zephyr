@@ -22,7 +22,7 @@ def generate_text(prompt: str, system_prompt: str = "") -> dict:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             messages=messages,
             temperature=0.2,
         )
