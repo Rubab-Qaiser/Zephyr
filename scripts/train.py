@@ -244,16 +244,23 @@ if __name__ == "__main__":
 
     def make_sequences(X, y, seq_len=SEQ_LEN):
         """Build (samples, seq_len, features) arrays. y is the target at the row after the sequence."""
-        X_arr = X.values
-        y_arr = y.values
+        X_arr = np.asarray(X)
+        y_arr = np.asarray(y)
         Xs, ys = [], []
         for i in range(seq_len, len(X_arr)):
             Xs.append(X_arr[i - seq_len:i])
             ys.append(y_arr[i])
         return np.array(Xs, dtype=np.float32), np.array(ys, dtype=np.float32)
 
-    X_train_seq, y_train_seq = make_sequences(X_train, y_train)
-    X_val_seq, y_val_seq = make_sequences(X_val, y_val)
+    x_scaler = StandardScaler()
+    y_scaler = StandardScaler()
+    X_train_scaled = x_scaler.fit_transform(X_train)
+    X_val_scaled = x_scaler.transform(X_val)
+    y_train_scaled = y_scaler.fit_transform(y_train)
+    y_val_scaled = y_scaler.transform(y_val)
+
+    X_train_seq, y_train_seq = make_sequences(X_train_scaled, y_train_scaled)
+    X_val_seq, y_val_seq = make_sequences(X_val_scaled, y_val_scaled)
 
     print(f"LSTM train sequences: {X_train_seq.shape}, val: {X_val_seq.shape}")
 
@@ -277,11 +284,13 @@ if __name__ == "__main__":
         verbose=1,
         )
 
-    lstm_pred = model.predict(X_val_seq)
+    lstm_pred_scaled = model.predict(X_val_seq)
+    lstm_pred = y_scaler.inverse_transform(lstm_pred_scaled)
+    y_val_original = y_scaler.inverse_transform(y_val_seq)
 
     lstm_results = {}
     for i, target in enumerate(CONTINUOUS_TARGETS):
-        lstm_results[target] = evaluate(y_val_seq[:, i], lstm_pred[:, i])
+        lstm_results[target] = evaluate(y_val_original[:, i], lstm_pred[:, i])
 
     results["lstm"] = lstm_results
 
@@ -295,6 +304,7 @@ if __name__ == "__main__":
               f"(vs naive: {vs_naive:+.1f}%, vs RF: {vs_rf:+.1f}%)")
 
 #Stage 8: SARIMAX
+    """
     from statsmodels.tsa.statespace.sarimax import SARIMAX
     import warnings
     warnings.filterwarnings("ignore")
@@ -396,6 +406,8 @@ if __name__ == "__main__":
         )
         print(f"{k:40s} RMSE={v['rmse']:.3f} MAE={v['mae']:.3f} R2={v['r2']:.3f} "
               f"(vs naive: {vs_naive:+.1f}%, n={v['n']})")
+
+    """
 
     with open("training_results.json", "w") as f:
         json.dump(results, f, indent=2, default=str)
