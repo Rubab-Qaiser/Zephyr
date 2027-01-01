@@ -80,8 +80,15 @@ def forecast_agent(state):
         model = models[champion]
         feature_cols = getattr(model, "feature_names_in_", None)
         if feature_cols is None:
-            raise RuntimeError(f"{champion} model has no saved feature schema")
-        prediction = model.predict(latest[list(feature_cols)].fillna(0))
+            training_results = json.loads(Path("training_results.json").read_text())
+            feature_cols = training_results["ridge_feature_columns"]
+            sequence = engineered.tail(24)[list(feature_cols)].fillna(0)
+            prediction = model.predict(
+                sequence.to_numpy(dtype="float32")[None, :, :],
+                verbose=0,
+            )
+        else:
+            prediction = model.predict(latest[list(feature_cols)].fillna(0))
         value = float(prediction[0][CONTINUOUS_TARGETS.index(target)])
         forecasts[target] = value
         model_used[target] = champion
